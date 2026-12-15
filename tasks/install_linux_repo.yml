@@ -80,6 +80,7 @@
     selection: install
   become: true
   when:
+    - consul_pin_package | bool
     - ansible_pkg_mgr == 'apt'
     - consul_package_name in ansible_facts.packages
 
@@ -95,6 +96,7 @@
     selection: hold
   become: true
   when:
+    - consul_pin_package | bool
     - ansible_pkg_mgr == 'apt'
     - not ansible_check_mode or consul_package_name in ansible_facts.packages
 
