@@ -74,11 +74,29 @@
         update_cache: true
       when: ansible_os_family|lower == 'debian'
 
+- name: Unpin consul package before upgrade
+  ansible.builtin.dpkg_selections:
+    name: "{{ consul_package_name }}"
+    selection: install
+  become: true
+  when:
+    - ansible_pkg_mgr == 'apt'
+    - consul_package_name in ansible_facts.packages
+
 - name: Install consul package
   ansible.builtin.package:
     name: "{{ consul_package_name }}{{ '=' if ansible_pkg_mgr == 'apt' else '-' }}{{ consul_version }}"
     state: present
   become: true
+
+- name: Pin consul package version
+  ansible.builtin.dpkg_selections:
+    name: "{{ consul_package_name }}"
+    selection: hold
+  become: true
+  when:
+    - ansible_pkg_mgr == 'apt'
+    - not ansible_check_mode or consul_package_name in ansible_facts.packages
 
 - name: Create a directory /etc/systemd/system/consul.service.d
   ansible.builtin.file:
