@@ -25,7 +25,7 @@
         name: consul
         state: stopped
         # Needed to force SysV service manager on Docker for Molecule tests
-        use: "{{ ansible_service_mgr }}"
+        use: "{{ ansible_facts['service_mgr'] }}"
       when: ansible_facts.services | join is match('.*consul.*')
 
     - name: Remove consul service unit files from previous installation
@@ -45,7 +45,7 @@
         remove: true
 
 - name: Install repository
-  when: ansible_os_family|lower in [ 'debian', 'redhat' ]
+  when: ansible_facts['os_family']|lower in [ 'debian', 'redhat' ]
   become: true
   block:
     - name: Add Redhat/CentOS/Fedora/Amazon Linux repository
@@ -53,26 +53,42 @@
       args:
         creates: /etc/yum.repos.d/hashicorp.repo
       when: >
-        ansible_distribution|lower == 'redhat' or
-        ansible_distribution|lower == 'centos' or
-        ansible_distribution|lower == 'fedora' or
-        ansible_distribution|lower == 'amazon' or
-        ansible_distribution|lower == 'rocky' or
-        ansible_distribution|lower == 'almalinux'
+        ansible_facts['distribution']|lower == 'redhat' or
+        ansible_facts['distribution']|lower == 'centos' or
+        ansible_facts['distribution']|lower == 'fedora' or
+        ansible_facts['distribution']|lower == 'amazon' or
+        ansible_facts['distribution']|lower == 'rocky' or
+        ansible_facts['distribution']|lower == 'almalinux'
 
 
-    - name: Add an Apt signing key, uses whichever key is at the URL
-      ansible.builtin.apt_key:
-        url: "{{ consul_repo_url }}/gpg"
+    - name: Install deb822 prerequisites for HashiCorp APT repository
+      ansible.builtin.apt:
+        name: python3-debian
         state: present
-      when: ansible_os_family|lower == 'debian'
+      when: ansible_facts['os_family'] | lower == 'debian'
 
     - name: Add Debian/Ubuntu Linux repository
-      ansible.builtin.apt_repository:
-        repo: deb {{ consul_repo_url }} {{ ansible_distribution_release }} main
+      ansible.builtin.deb822_repository:
+        name: hashicorp
+        types:
+          - deb
+        uris:
+          - "{{ consul_repo_url }}"
+        suites:
+          - "{{ ansible_facts['distribution_release'] }}"
+        components:
+          - main
+        signed_by: "{{ consul_repo_url }}/gpg"
         state: present
+      register: consul_apt_repo
+      when: ansible_facts['os_family'] | lower == 'debian'
+
+    - name: Update APT package cache
+      ansible.builtin.apt:
         update_cache: true
-      when: ansible_os_family|lower == 'debian'
+      when:
+        - ansible_facts['os_family'] | lower == 'debian'
+        - consul_apt_repo is changed
 
 - name: Unpin consul package before upgrade
   ansible.builtin.dpkg_selections:
@@ -81,12 +97,12 @@
   become: true
   when:
     - consul_pin_package | bool
-    - ansible_pkg_mgr == 'apt'
+    - ansible_facts['pkg_mgr'] == 'apt'
     - consul_package_name in ansible_facts.packages
 
 - name: Install consul package
   ansible.builtin.package:
-    name: "{{ consul_package_name }}{{ '=' if ansible_pkg_mgr == 'apt' else '-' }}{{ consul_version }}"
+    name: "{{ consul_package_name }}{{ '=' if ansible_facts['pkg_mgr'] == 'apt' else '-' }}{{ consul_version }}"
     state: present
   become: true
 
@@ -97,7 +113,7 @@
   become: true
   when:
     - consul_pin_package | bool
-    - ansible_pkg_mgr == 'apt'
+    - ansible_facts['pkg_mgr'] == 'apt'
     - not ansible_check_mode or consul_package_name in ansible_facts.packages
 
 - name: Create a directory /etc/systemd/system/consul.service.d
@@ -109,7 +125,7 @@
     group: root
   register: systemd_override
   become: true
-  when: ansible_service_mgr == "systemd"
+  when: ansible_facts['service_mgr'] == "systemd"
 
 - name: Override systemd service params
   ansible.builtin.template:
@@ -124,7 +140,7 @@
     - systemctl daemon-reload
     - restart consul
   when:
-    - ansible_service_mgr == "systemd"
+    - ansible_facts['service_mgr'] == "systemd"
     - consul_install_from_repo | bool
 
 - name: Flush handlers
